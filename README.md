@@ -15,9 +15,9 @@ full design and `docs/superpowers/plans/` for the implementation plan.
 
     pytest
 
-The tests run on desktop CPython. `src/code.py`, `src/selftest.py`, and
-`src/sensortest.py` are the only files that import CircuitPython hardware
-modules, and none of them is imported by any test.
+The tests run on desktop CPython. `src/code.py`, `src/boot.py`,
+`src/selftest.py`, and `src/sensortest.py` are the only files that import
+CircuitPython hardware modules, and none of them is imported by any test.
 
 **Note on pytest configuration:** `pyproject.toml` carries `addopts = "-p no:debugging"`.
 This is load-bearing and non-obvious: `src/code.py` must keep that exact name for
@@ -35,12 +35,38 @@ are unavailable in this project.
 
 The board runs `code.py` on boot.
 
+**Updating code once `boot.py` is on the board:** by default `boot.py` gives
+the drive to `code.py` for the event log, and the computer sees it read-only.
+To copy files on, **hold the button while plugging the board in**. That boot
+leaves the drive writable from the computer, with logging off. Unplug and
+replug without the button to go back to logging. A soft reload (saving a
+file, or Ctrl-D in the REPL) keeps whichever mode the board booted in.
+
+## Event log
+
+`code.py` writes `events.csv` to the root of the drive: the raw sensor
+readings, filtered distance and display state for every tick from just before
+the ring lights up until three seconds after it goes dark, plus the sensor
+temperature every 30 seconds and a heartbeat reading every hour. It exists to
+diagnose misreadings nobody is around to watch. The record format is
+documented at the top of `src/eventlog.py`.
+
+To read it, plug the board in normally (no button) and copy `events.csv` off
+the drive. Times are milliseconds since the board powered up, since there is
+no clock, so note when you plugged it in. The file stops growing at 3MB
+(`LOG_MAX_BYTES` in `code.py`) and ends with `# log full` when it does. To
+start a fresh log, boot with the button held and delete `events.csv`.
+
+Logging never stops the ring: any write failure, a read-only drive or a full
+file just turns the log off until the next boot.
+
 ## Running the on-device tools
 
 `selftest.py` and `sensortest.py` are hardware files, not standalone scripts —
 CircuitPython only runs whatever is named `code.py`. To run one:
 
-- Rename it to `code.py` (rename the real `code.py` out of the way first), or
+- Rename it to `code.py` (rename the real `code.py` out of the way first;
+  boot with the button held so the drive is writable from the computer), or
 - Connect a serial REPL (e.g. `screen`, `mpremote`, or the Mu editor) and run
   `import selftest` or `import sensortest` directly.
 
