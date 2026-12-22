@@ -10,6 +10,7 @@ import neopixel
 
 import adafruit_us100
 
+import eventlog
 import gauge
 import ringconfig
 import settings
@@ -34,6 +35,10 @@ WAKE_MOVE_MM = 50
 MAX_CONSEC_FAILS = 5
 RECOVER_GOOD_READS = 3
 CALIBRATE_HOLD_S = 2.0
+# Diagnostic event log (see eventlog.py). Only written when boot.py has made
+# the filesystem writable from code; otherwise the sink switches itself off.
+LOG_PATH = "/events.csv"
+LOG_MAX_BYTES = 3_000_000
 
 uart = busio.UART(board.TX, board.RX, baudrate=9600, timeout=0.2)
 finder = Rangefinder(adafruit_us100.US100(uart), uart)
@@ -61,6 +66,13 @@ machine = ParkStateMachine(arrive_tol_mm=ARRIVE_TOL_MM,
 
 stop_mm = settings.load(microcontroller.nvm)
 period = 1.0 / LOOP_HZ
+
+log = eventlog.EventLog(eventlog.FileSink(LOG_PATH, LOG_MAX_BYTES),
+                        finder.read_temperature_c)
+try:
+    log.boot(0, stop_mm)
+except Exception:
+    log = None
 
 # CircuitPython's time.monotonic() is a single-precision float. Its ULP grows
 # with uptime, and by ~97 days it reaches 0.5s, at which point every
@@ -103,6 +115,15 @@ while True:
     for index in range(ringconfig.PIXEL_COUNT):
         pixels[index] = frame[index]
     pixels.show()
+
+    # After show(), so a flash write never delays the frame. The log is a
+    # diagnostic and the ring must keep working without it: any failure here
+    # turns logging off for the rest of this boot instead of stopping the loop.
+    if log is not None:
+        try:
+            log.tick(ticks_ns // 1_000_000, raw_mm, distance_mm, state)
+        except Exception:
+            log = None
 
     # monotonic_ns() throughout this tick, not monotonic(), so pacing never
     # mixes the float32-degrading clock with the wrapped/full-precision one.
